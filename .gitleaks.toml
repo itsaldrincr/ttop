@@ -1,0 +1,7 @@
+# The masking test's fixture holds synthetic tokens (scripts make them from a
+# fixed seed) so the test has something to mask.
+[extend]
+useDefault = true
+
+[allowlist]
+paths = ['''crates/ttop-core/tests/fixtures/mask_parity\.json''']
