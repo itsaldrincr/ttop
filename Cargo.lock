@@ -1686,7 +1686,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "ttop-cli"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "fancy-regex 0.21.0",
  "libc",
@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "ttop-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "fancy-regex 0.21.0",
  "libc",
@@ -1712,7 +1712,7 @@ dependencies = [
 
 [[package]]
 name = "ttop-transport"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "libc",
  "serde_json",

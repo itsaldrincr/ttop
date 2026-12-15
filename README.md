@@ -12,7 +12,7 @@ The recording is `ttop --demo`, which shows invented machines. Run it yourself w
 
 ## Install
 
-Linux (x86_64, aarch64) and macOS (Apple Silicon). ttop needs Rust 1.85 or later to build, and `ssh` with key-based login to each machine.
+Linux (x86_64, aarch64) and macOS (Apple Silicon). ttop needs Rust 1.95 or later to build, and `ssh` with key-based login to each machine.
 
 1. Build and install it here, and copy it to the machines you name:
 

@@ -9,7 +9,7 @@
    shellcheck scripts/*.sh
    ```
 
-   Rust 1.85 or later is required.
+   Rust 1.95 or later is required (sysinfo needs it).
 
 3. Test a collector change on the platform it touches. `ttop probe --once` prints one snapshot of the machine it runs on.
 
