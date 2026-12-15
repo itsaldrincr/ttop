@@ -163,7 +163,7 @@ impl Machine {
         let rest = rng.range((calm, (calm + peak) / 2.0));
         let process = Process {
             kind,
-            command: rng.pick(kind.commands),
+            command: rng.pick::<&str>(kind.commands),
             pid,
             born_s: self.clock_s,
             dies_s: self.clock_s + f64::from(rng.range(kind.life_s)),
@@ -261,6 +261,7 @@ impl Machine {
             procs: self.procs_at(tier),
             proc_count: self.procs.len() as u32,
             unreadable: 0,
+            gpu_unreadable: 0,
             cost: self.cost(tier),
         }
     }

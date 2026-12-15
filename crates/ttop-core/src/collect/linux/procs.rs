@@ -20,6 +20,7 @@ pub struct Table {
     pub procs: Vec<Proc>,
     pub count: u32,
     pub unreadable: u32,
+    pub gpu_unreadable: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -73,6 +74,7 @@ impl ProcessTable {
             rows.truncate(req.top);
         }
         let gpu_use = gpus.process_usage(req.tier);
+        let gpu_unreadable = gpu_use.unreadable.len() as u32;
         let mut unreadable: HashSet<u32> = gpu_use.unreadable.clone();
         let uptime_ticks = uptime_ticks(self.hz);
         let procs = rows
@@ -97,6 +99,7 @@ impl ProcessTable {
             procs,
             count,
             unreadable: unreadable.len() as u32,
+            gpu_unreadable,
         }
     }
 

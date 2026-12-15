@@ -24,6 +24,6 @@ ttop is one binary in two roles. `ttop` is the terminal UI on the machine you si
 
 **Confirm every signal, and never escalate.** `t` (SIGTERM) and `K` (SIGKILL) always ask first. The probe sends the signal as your ssh user, and refuses if the PID now belongs to a process with a different start time.
 
-**Read more, never kill more.** A probe installed with `CAP_SYS_PTRACE` (`probe.privileged_command`) can read other users' `/proc/<pid>/io` and DRM `fdinfo`. It never gets `CAP_KILL`, so signals keep your user's permissions.
+**Read more, never kill more.** A probe installed with `CAP_SYS_PTRACE` (`probe.privileged_command`) can read other users' DRM `fdinfo`, so their GPU use shows. Their `/proc/<pid>/io` (mode 0400) and `/proc/<pid>/fd` (0500) stay closed: file permissions are checked before the ptrace check, so their disk use stays hidden (seen on a NixOS 7.3 kernel, 2026-12-15). The probe clears its ambient and inheritable capabilities at start and runs tools such as `nvidia-smi` by absolute path from fixed system directories, so no child gets the capability. It never gets `CAP_KILL`, so signals keep your user's permissions.
 
 **NVIDIA through `nvidia-smi`, not NVML.** Linux builds are static musl binaries so one file runs on any distribution, and a static binary cannot load the driver's glibc `libnvidia-ml.so`. One query costs about 10 ms of CPU.

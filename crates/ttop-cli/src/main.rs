@@ -117,6 +117,10 @@ fn num<T: std::str::FromStr>(args: &[String], name: &str) -> Result<Option<T>, S
 }
 
 fn run_probe(args: &[String]) -> Result<(), String> {
+    // Before any thread or child exists, so neither gets the probe's capability.
+    #[cfg(target_os = "linux")]
+    ttop_core::sys::keep_capabilities_to_self()
+        .map_err(|e| format!("cannot clear the inheritable capabilities: {e}"))?;
     if args.iter().any(|a| a == "--once") {
         println!("{}", protocol::encode(&probe::once(Duration::from_secs(1))));
         return Ok(());

@@ -219,3 +219,154 @@ pub fn user_name(uid: u32) -> Option<String> {
     let name = unsafe { std::ffi::CStr::from_ptr((*found).pw_name) };
     Some(name.to_string_lossy().into_owned())
 }
+
+/// Where the probe looks for the tools it runs, in order. Never the caller's
+/// PATH: a privileged probe must not run a program its caller planted.
+pub const SYSTEM_DIRS: [&str; 4] = [
+    "/run/current-system/sw/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/local/bin",
+];
+
+/// The absolute path of `name` in the first of `SYSTEM_DIRS` that has it,
+/// by `is_program`.
+pub fn resolve_tool(
+    name: &str,
+    is_program: impl Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    if name.contains('/') {
+        return None;
+    }
+    SYSTEM_DIRS
+        .iter()
+        .map(|d| std::path::Path::new(d).join(name))
+        .find(|p| is_program(p))
+}
+
+/// `resolve_tool` against the file system: a regular file someone may execute.
+pub fn system_tool(name: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    resolve_tool(name, |p| {
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
+/// Makes sure no capability this process holds reaches a program it runs:
+/// clears the ambient set, then the inheritable set, and keeps the permitted
+/// and effective sets. A capability wrapper (NixOS `security.wrappers`)
+/// raises the ambient set, which every child would otherwise inherit.
+/// Capabilities are per thread: call it before any thread starts, so every
+/// thread and child inherits the cleared sets.
+#[cfg(target_os = "linux")]
+pub fn keep_capabilities_to_self() -> io::Result<()> {
+    #[repr(C)]
+    struct Header {
+        version: u32,
+        pid: libc::c_int,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Data {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+    const VERSION_3: u32 = 0x2008_0522;
+    // SAFETY: prctl takes plain integers; PR_CAP_AMBIENT_CLEAR_ALL needs no pointer.
+    let rc = unsafe {
+        libc::prctl(
+            libc::PR_CAP_AMBIENT,
+            libc::PR_CAP_AMBIENT_CLEAR_ALL,
+            0,
+            0,
+            0,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut header = Header {
+        version: VERSION_3,
+        pid: 0,
+    };
+    let mut data = [Data::default(); 2];
+    // SAFETY: version 3 reads and writes two Data structs; both live here.
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_capget,
+            std::ptr::addr_of_mut!(header),
+            data.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    for d in &mut data {
+        d.inheritable = 0;
+    }
+    // SAFETY: as above; capset only reads them.
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_capset,
+            std::ptr::addr_of_mut!(header),
+            data.as_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// A capability set from `/proc/<pid>/status` text, by its key (`CapAmb`).
+pub fn capability_set(status: &str, key: &str) -> Option<u64> {
+    status.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        (k == key).then(|| u64::from_str_radix(v.trim(), 16).ok())?
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn tools_resolve_from_system_dirs_in_order_never_from_path() {
+        let has =
+            |p: &Path| p == Path::new("/usr/bin/nvidia-smi") || p == Path::new("/bin/nvidia-smi");
+        assert_eq!(
+            resolve_tool("nvidia-smi", has),
+            Some(PathBuf::from("/usr/bin/nvidia-smi"))
+        );
+        let nix = |p: &Path| p.starts_with("/run/current-system/sw/bin");
+        assert_eq!(
+            resolve_tool("nvidia-smi", nix),
+            Some(PathBuf::from("/run/current-system/sw/bin/nvidia-smi"))
+        );
+        assert_eq!(resolve_tool("nvidia-smi", |_| false), None);
+        assert_eq!(resolve_tool("../evil", |_| true), None);
+        assert_eq!(resolve_tool("./nvidia-smi", |_| true), None);
+    }
+
+    #[test]
+    fn capability_sets_parse_from_status() {
+        let status = "Name:\tttop\nCapInh:\t0000000000000000\nCapAmb:\t0000000000080000\n";
+        assert_eq!(capability_set(status, "CapInh"), Some(0));
+        assert_eq!(capability_set(status, "CapAmb"), Some(1 << 19));
+        assert_eq!(capability_set(status, "CapBnd"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn after_the_drop_no_capability_is_inheritable_or_ambient() {
+        keep_capabilities_to_self().expect("capget and capset succeed");
+        // Per thread: the test runs on its own thread, so read that thread's.
+        let status = std::fs::read_to_string("/proc/thread-self/status").expect("status readable");
+        let amb = capability_set(&status, "CapAmb");
+        let inh = capability_set(&status, "CapInh");
+        println!("after drop: CapAmb={amb:?} CapInh={inh:?}");
+        assert_eq!((amb, inh), (Some(0), Some(0)));
+    }
+}

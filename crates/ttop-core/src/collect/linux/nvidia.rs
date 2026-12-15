@@ -7,9 +7,12 @@
 //! (docs/architecture.md, "Never wake a sleeping GPU").
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use crate::model::{Gpu, GpuPower, GpuVendor};
+use crate::sys;
 
 const GPU_FIELDS: &str = "name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw";
 const APP_FIELDS: &str = "pid,used_memory";
@@ -32,7 +35,7 @@ pub fn process_usage() -> HashMap<u32, ProcGpu> {
 }
 
 fn query(what: &str) -> Option<String> {
-    let out = Command::new("nvidia-smi")
+    let out = Command::new(nvidia_smi()?)
         .args([what, "--format=csv,noheader,nounits"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -41,6 +44,13 @@ fn query(what: &str) -> Option<String> {
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// `nvidia-smi` from the system directories, looked up once.
+fn nvidia_smi() -> Option<&'static Path> {
+    static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+    PATH.get_or_init(|| sys::system_tool("nvidia-smi"))
+        .as_deref()
 }
 
 fn fields(line: &str) -> Vec<&str> {

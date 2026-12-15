@@ -32,6 +32,11 @@ pub struct Snapshot {
     /// Processes whose disk or GPU use this probe could not read (another
     /// user's, without the read-only capability).
     pub unreadable: u32,
+    /// Of those, the ones whose GPU use was unreadable. A privileged probe
+    /// (CAP_SYS_PTRACE) reads other users' GPU use; their disk use needs
+    /// root, which ttop never asks for. Absent from older probes.
+    #[serde(default)]
+    pub gpu_unreadable: u32,
     pub cost: ProbeCost,
 }
 

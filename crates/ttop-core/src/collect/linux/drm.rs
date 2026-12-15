@@ -126,35 +126,29 @@ impl DrmScan {
     }
 }
 
-/// The DRM clients `pid` holds, one per client id. Err when its fds are unreadable.
+/// The DRM clients `pid` holds, one per client id. Err when its `fdinfo` is
+/// unreadable. `fdinfo` is listed, not `fd`: another user's `fd` directory is
+/// mode 0500 and stays closed even with CAP_SYS_PTRACE, while `fdinfo` is
+/// gated by the ptrace check alone, so the privileged probe can read it.
 fn pid_clients(pid: u32) -> Result<Vec<DrmClient>, ()> {
-    let dir = match fs::read_dir(format!("/proc/{pid}/fd")) {
+    let dir = match fs::read_dir(format!("/proc/{pid}/fdinfo")) {
         Ok(d) => d,
         Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(()),
         Err(_) => return Ok(Vec::new()),
     };
+    let clients = dir
+        .flatten()
+        .filter_map(|fd| fs::read_to_string(fd.path()).ok())
+        .filter_map(|text| parse::drm_fdinfo(&text));
+    Ok(one_per_client(clients))
+}
+
+/// Several fds can share one DRM client; keep the first of each.
+fn one_per_client(clients: impl Iterator<Item = DrmClient>) -> Vec<DrmClient> {
     let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for fd in dir.flatten() {
-        let Ok(target) = fs::read_link(fd.path()) else {
-            continue;
-        };
-        let t = target.as_os_str().as_encoded_bytes();
-        if !(t.starts_with(b"/dev/dri/") || t.starts_with(b"/dev/accel/")) {
-            continue;
-        }
-        let info = fs::read_to_string(format!(
-            "/proc/{pid}/fdinfo/{}",
-            fd.file_name().to_string_lossy()
-        ));
-        let Some(client) = info.ok().and_then(|t| parse::drm_fdinfo(&t)) else {
-            continue;
-        };
-        if seen.insert((client.pdev.clone(), client.client_id)) {
-            out.push(client);
-        }
-    }
-    Ok(out)
+    clients
+        .filter(|c| seen.insert((c.pdev.clone(), c.client_id)))
+        .collect()
 }
 
 fn all_pids() -> Vec<u32> {
@@ -164,4 +158,37 @@ fn all_pids() -> Vec<u32> {
     dir.flatten()
         .filter_map(|e| e.file_name().to_str()?.parse().ok())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn client(pdev: &str, id: u64) -> DrmClient {
+        DrmClient {
+            pdev: pdev.into(),
+            client_id: id,
+            ..DrmClient::default()
+        }
+    }
+
+    #[test]
+    fn fds_sharing_a_client_count_once() {
+        let fds = [
+            client("a", 1),
+            client("a", 1),
+            client("a", 2),
+            client("b", 1),
+        ];
+        let kept: Vec<(String, u64)> = one_per_client(fds.into_iter())
+            .into_iter()
+            .map(|c| (c.pdev, c.client_id))
+            .collect();
+        assert_eq!(kept.len(), 3);
+    }
+
+    #[test]
+    fn own_processes_are_readable_without_privileges() {
+        assert!(pid_clients(std::process::id()).is_ok());
+    }
 }

@@ -53,13 +53,14 @@ You are an agent helping a person install ttop on their machines. Each person's 
    | `ttop X there, ttop Y here` | Install the same release on both. Builds of one release agree |
    | `answered, but sent no snapshot` | Update ttop on that machine to the same release |
    | `N of them unreadable without a privileged probe` | Not an error. See below |
+   | `N of them unreadable: their disk use, which only root can read` | Not an error: the privileged probe reads GPU use, not disk use |
    | `the privileged probe lacks CAP_SYS_PTRACE` | Run the `setcap` command in the hint |
 
 5. **Hand over.** Tell the user to run `ttop`, and that `?` shows every key, Enter or a click opens a machine, `t` and `K` stop a process after asking (`y` sends), and `q` quits.
 
 ## Seeing other users' processes (optional, Linux)
 
-Without privileges, ttop shows every process's CPU, memory and command line, but not other users' per-process disk and GPU use. A copy of ttop named `ttop-probe` with `CAP_SYS_PTRACE` can read those. It cannot send signals any wider than before. Ask the user first: it gives that binary read access to every process on the machine.
+Without privileges, ttop shows every process's CPU, memory and command line, but not other users' per-process disk and GPU use. A copy of ttop named `ttop-probe` with `CAP_SYS_PTRACE` can read their GPU use; their disk use stays hidden, because only root can read it. The probe cannot send signals any wider than before, and it clears its inheritable capabilities at start, so no program it runs gets the capability. Ask the user first: it gives that binary read access to every process on the machine.
 
 On most distributions:
 
@@ -72,12 +73,15 @@ On NixOS, in the system configuration:
 
 ```nix
 security.wrappers.ttop-probe = {
-  source = "${ttop}/bin/ttop";
+  # The wrapper runs its source with the source's path as argv0, so the
+  # source must itself be named ttop-probe.
+  source = "${pkgs.runCommand "ttop-probe" {} "mkdir -p $out/bin; cp ${ttop}/bin/ttop $out/bin/ttop-probe"}/bin/ttop-probe";
   owner = "root";
-  group = "users";
+  group = "ttop-probe";   # only the users who should read every process
   permissions = "u+rx,g+x";
   capabilities = "cap_sys_ptrace+ep";
 };
+users.groups.ttop-probe.members = [ "alice" ];
 ```
 
 Then set its path in `~/.config/ttop/config.toml` on the machine running `ttop`:

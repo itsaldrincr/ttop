@@ -189,8 +189,14 @@ pub fn from_snapshot(name: &str, snap: &Snapshot, privileged: bool) -> Finding {
     }
     let unreadable = format!("{detail}; {} of them unreadable", snap.unreadable);
     if !privileged {
-        // Optional: other users' per-process disk and GPU use needs a privileged probe.
-        let note = format!("{unreadable} without a privileged probe");
+        // Optional: the privileged probe unlocks other users' GPU use only.
+        let note = format!(
+            "{unreadable} without a privileged probe (it reads their GPU use; their disk use needs root)"
+        );
+        return Finding::new(name, Status::Ok, note);
+    }
+    if snap.gpu_unreadable == 0 {
+        let note = format!("{unreadable}: their disk use, which only root can read");
         return Finding::new(name, Status::Ok, note);
     }
     Finding::new(name, Status::Warn, unreadable).hint(
@@ -234,6 +240,31 @@ mod tests {
     use super::*;
     use std::os::unix::process::ExitStatusExt;
     use std::process::ExitStatus;
+
+    fn hidden(unreadable: u32, gpu_unreadable: u32) -> Snapshot {
+        Snapshot {
+            unreadable,
+            gpu_unreadable,
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn unreadable_hints_say_what_the_capability_unlocks() {
+        let plain = from_snapshot("nas", &hidden(5, 2), false);
+        assert_eq!(plain.status, Status::Ok);
+        assert!(plain
+            .detail
+            .contains("it reads their GPU use; their disk use needs root"));
+        let disk_only = from_snapshot("nas", &hidden(5, 0), true);
+        assert_eq!(disk_only.status, Status::Ok);
+        assert!(disk_only
+            .detail
+            .contains("their disk use, which only root can read"));
+        let no_cap = from_snapshot("nas", &hidden(5, 2), true);
+        assert_eq!(no_cap.status, Status::Warn);
+        assert!(no_cap.hint.is_some_and(|h| h.contains("CAP_SYS_PTRACE")));
+    }
 
     fn run(code: i32, stdout: &str, stderr: &str) -> RemoteRun {
         RemoteRun {

@@ -121,6 +121,7 @@ impl Collector for LinuxCollector {
             procs: table.procs,
             proc_count: table.count,
             unreadable: table.unreadable,
+            gpu_unreadable: table.gpu_unreadable,
             ..Snapshot::default()
         }
     }
