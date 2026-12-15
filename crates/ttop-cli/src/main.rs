@@ -1,6 +1,7 @@
 //! Entry point for `ttop` (multi-machine TUI), `ttop probe` (headless stdio
-//! collector), `ttop measure` (probe cost and freshness per machine) and
-//! `ttop ps` (the process listing with arguments masked).
+//! collector), `ttop measure` (probe cost and freshness per machine),
+//! `ttop ps` (the process listing with arguments masked) and `ttop snapshot`
+//! (one reading of every machine as JSON lines).
 
 mod app;
 mod busiest;
@@ -12,6 +13,7 @@ mod fmt;
 mod measure;
 mod ps;
 mod session;
+mod snapshot;
 mod ui;
 
 use std::path::PathBuf;
@@ -41,6 +43,8 @@ usage: ttop [--config PATH]           the fleet monitor
        ttop ps [PATTERN] [--json] [--box BOX] [--kill [--signal NAME]]
                                       processes with arguments masked; --kill
                                       signals your own matches, no prompt
+       ttop snapshot [--machines a,b] [--full] [--config PATH]
+                                      one reading of every machine as JSON lines
        ttop --version";
 
 fn main() -> ExitCode {
@@ -54,6 +58,9 @@ fn main() -> ExitCode {
     }
     if args.first().is_some_and(|a| a == "ps") {
         return ps::run(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == "snapshot") {
+        return snapshot::run(&args[1..]);
     }
     exit_with(match args.first().map(String::as_str) {
         Some("probe") => run_probe(&args[1..]),

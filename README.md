@@ -43,6 +43,7 @@ ttop doctor [--json]    # check the config and every machine
 ttop measure [--full]   # what each probe costs, and how fresh its data is
 ttop probe --once       # one JSON snapshot of this machine
 ttop ps [PATTERN]       # every process, arguments masked; --json, --box BOX, --kill
+ttop snapshot           # one reading of every machine as JSON lines, then exit
 ttop --version          # the release and the first 7 characters of the build commit
 ```
 
@@ -70,6 +71,8 @@ Sorts put the largest first. PID and name sort in ascending order.
 The mouse works too. A click selects a machine, and a second click opens it. The wheel moves the selection or the process table. In `detail`, a click selects a process or opens a machine from the strip. Signals are keyboard-only.
 
 `t` and `K` always ask first: press `y` to send, or any other key to cancel. The signal goes only to the process you confirmed: the probe checks the PID's start time before sending it.
+
+`ttop snapshot [--machines a,b] [--full]` is for programs and agents: it reads every machine once, in parallel, and prints one JSON line each, `{"machine", "state", "snapshot"}` or `{"machine", "state", "error"}`, with `state` one of `live`, `asleep`, `maint`, `no-ttop` or `unreachable`. The snapshot is the probe's own, arguments masked, after a 1 s CPU window; `--full` lists every process instead of the top 5. It wakes nothing and retries nothing, gives each machine 8 s, and exits 1 when any machine was unreachable.
 
 `ttop ps` prints every process once, for scripts and agents: PID, PPID, user, age, state, the kernel wait channel (Linux), the pid of the nearest `claude` ancestor (SESSION), and the command line with credentials masked. A PATTERN is a regular expression over the masked command line and the process name, so a token never matches. `--box BOX` runs it on another machine over ssh. `--kill PATTERN [--signal NAME]` signals your own matching processes without asking, never its own process tree. Run inside a `claude` session, it reaches only that session's processes; `--any-session` (or `SHARED_KILL_OK=1`) lifts that. It exits 1 when nothing matched.
 

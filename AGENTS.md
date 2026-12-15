@@ -8,6 +8,7 @@ You are an agent helping a person install ttop on their machines. Each person's 
 - Never put a password or key in the config. ttop uses `ssh` in batch mode, and key-based login is the user's to set up. If it fails, tell them what to fix.
 - Do not start a service, daemon or cron job. ttop needs none.
 - After each change, run `ttop doctor` and read what it says before going on.
+- To read the machines from a script, use `ttop snapshot` (JSON lines), not the screen. It also checks the setup: every machine should come back `live`.
 - To list or stop processes, use `ttop ps [PATTERN]` and `ttop ps --kill PATTERN`, not `ps`, `pgrep -f` or `pkill -f`: those print or match raw arguments, which can hold tokens.
 
 ## Steps
