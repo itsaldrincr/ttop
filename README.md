@@ -42,6 +42,7 @@ ttop --demo             # try it on made-up machines: no ssh, no config, nothing
 ttop doctor [--json]    # check the config and every machine
 ttop measure [--full]   # what each probe costs, and how fresh its data is
 ttop probe --once       # one JSON snapshot of this machine
+ttop ps [PATTERN]       # every process, arguments masked; --json, --box BOX, --kill
 ttop --version          # the release and the first 7 characters of the build commit
 ```
 
@@ -69,6 +70,8 @@ Sorts put the largest first. PID and name sort in ascending order.
 The mouse works too. A click selects a machine, and a second click opens it. The wheel moves the selection or the process table. In `detail`, a click selects a process or opens a machine from the strip. Signals are keyboard-only.
 
 `t` and `K` always ask first: press `y` to send, or any other key to cancel. The signal goes only to the process you confirmed: the probe checks the PID's start time before sending it.
+
+`ttop ps` prints every process once, for scripts and agents: PID, PPID, user, age, state, the kernel wait channel (Linux), the pid of the nearest `claude` ancestor (SESSION), and the command line with credentials masked. A PATTERN is a regular expression over the masked command line and the process name, so a token never matches. `--box BOX` runs it on another machine over ssh. `--kill PATTERN [--signal NAME]` signals your own matching processes without asking, never its own process tree. Run inside a `claude` session, it reaches only that session's processes; `--any-session` (or `SHARED_KILL_OK=1`) lifts that. It exits 1 when nothing matched.
 
 ## Configure
 

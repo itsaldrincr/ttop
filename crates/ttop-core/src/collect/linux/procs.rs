@@ -208,7 +208,7 @@ impl ProcessTable {
     }
 }
 
-fn uptime_ticks(hz: u64) -> u64 {
+pub(super) fn uptime_ticks(hz: u64) -> u64 {
     let text = fs::read_to_string("/proc/uptime").unwrap_or_default();
     let secs: f64 = text
         .split_whitespace()

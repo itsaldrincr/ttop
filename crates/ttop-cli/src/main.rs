@@ -1,5 +1,6 @@
 //! Entry point for `ttop` (multi-machine TUI), `ttop probe` (headless stdio
-//! collector) and `ttop measure` (probe cost and freshness per machine).
+//! collector), `ttop measure` (probe cost and freshness per machine) and
+//! `ttop ps` (the process listing with arguments masked).
 
 mod app;
 mod busiest;
@@ -9,6 +10,7 @@ mod doctor;
 mod feed;
 mod fmt;
 mod measure;
+mod ps;
 mod session;
 mod ui;
 
@@ -36,6 +38,9 @@ usage: ttop [--config PATH]           the fleet monitor
                                       probe cost and freshness per machine
        ttop probe [--summary-ms N] [--full-ms N] [--top N] [--once]
                                       the collector ttop runs over ssh
+       ttop ps [PATTERN] [--json] [--box BOX] [--kill [--signal NAME]]
+                                      processes with arguments masked; --kill
+                                      signals your own matches, no prompt
        ttop --version";
 
 fn main() -> ExitCode {
@@ -46,6 +51,9 @@ fn main() -> ExitCode {
         .is_some_and(|a0| a0.ends_with("ttop-probe"))
     {
         return exit_with(run_probe(&args));
+    }
+    if args.first().is_some_and(|a| a == "ps") {
+        return ps::run(&args[1..]);
     }
     exit_with(match args.first().map(String::as_str) {
         Some("probe") => run_probe(&args[1..]),

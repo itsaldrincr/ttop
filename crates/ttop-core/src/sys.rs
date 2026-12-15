@@ -98,3 +98,12 @@ pub fn euid() -> u32 {
     // SAFETY: geteuid cannot fail and has no memory effects.
     unsafe { libc::geteuid() }
 }
+
+/// Restores the default SIGPIPE action, so a listing piped into `head` ends
+/// quietly when the reader closes, as a C or Python tool does.
+pub fn default_sigpipe() {
+    // SAFETY: signal takes plain integers; SIG_DFL is a valid action for SIGPIPE.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}

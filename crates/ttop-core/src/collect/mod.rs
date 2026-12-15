@@ -2,7 +2,7 @@
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use crate::model::{ProbeCost, Snapshot, Tier};
+use crate::model::{ListedProc, ProbeCost, Snapshot, Tier};
 use crate::sys;
 
 #[cfg(target_os = "linux")]
@@ -39,6 +39,19 @@ pub fn process_start(pid: u32) -> Option<u64> {
     return linux::process_start(pid);
     #[cfg(target_os = "macos")]
     return macos::process_start(pid);
+}
+
+/// Every process on this machine, read once, arguments masked.
+pub fn list_processes() -> Vec<ListedProc> {
+    #[cfg(target_os = "linux")]
+    return linux::list_processes();
+    #[cfg(target_os = "macos")]
+    return macos::list_processes();
+}
+
+/// What follows the last `/`, as Python's `os.path.basename` gives it.
+pub(crate) fn file_name(path: &str) -> String {
+    path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
 /// Wraps a collector: stamps each snapshot and records what sampling cost.
@@ -100,5 +113,17 @@ pub fn rank_processes(procs: &mut Vec<crate::model::Proc>, req: SampleRequest) {
     procs.sort_by(|a, b| b.cpu_pct.total_cmp(&a.cpu_pct).then(b.rss.cmp(&a.rss)));
     if req.tier == Tier::Summary {
         procs.truncate(req.top);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_name_is_after_the_last_slash() {
+        assert_eq!(file_name("/usr/bin/claude"), "claude");
+        assert_eq!(file_name("claude"), "claude");
+        assert_eq!(file_name("dir/"), "");
     }
 }

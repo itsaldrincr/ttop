@@ -7,12 +7,14 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use sysinfo::{
     CpuRefreshKind, Disks, MemoryRefreshKind, Networks, Pid, Process, ProcessRefreshKind,
-    ProcessesToUpdate, System, UpdateKind, Users,
+    ProcessStatus, ProcessesToUpdate, System, UpdateKind, Users,
 };
 
-use super::{rank_processes, Collector, SampleRequest};
+use super::{file_name, rank_processes, Collector, SampleRequest};
 use crate::mask;
-use crate::model::{Cpu, Gpu, GpuPower, GpuVendor, Memory, Mount, Proc, Rate, Snapshot, Tier};
+use crate::model::{
+    Cpu, Gpu, GpuPower, GpuVendor, ListedProc, Memory, Mount, Proc, Rate, Snapshot, Tier,
+};
 
 pub struct MacCollector {
     sys: Option<System>,
@@ -251,4 +253,68 @@ pub fn process_start(pid: u32) -> Option<u64> {
         ProcessRefreshKind::nothing(),
     );
     sys.process(Pid::from_u32(pid)).map(|p| p.start_time())
+}
+
+/// Every process for `ttop ps`, from one refresh: no CPU window, no wait channel.
+pub fn list_processes() -> Vec<ListedProc> {
+    let Ok(mut sys) = System::new() else {
+        return Vec::new();
+    };
+    let kind = ProcessRefreshKind::nothing()
+        .with_cmd(UpdateKind::Always)
+        .with_user(UpdateKind::Always);
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+    let users = Users::new_with_refreshed_list().ok();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    sys.processes()
+        .values()
+        .map(|p| listed(p, users.as_ref()))
+        .map(|mut l| {
+            l.age_s = now.saturating_sub(l.age_s);
+            l
+        })
+        .collect()
+}
+
+/// One process; `age_s` holds its start time until the caller subtracts it.
+fn listed(p: &Process, users: Option<&Users>) -> ListedProc {
+    let name = p.name().to_string_lossy().into_owned();
+    let mut args: Vec<String> = p
+        .cmd()
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    if args.is_empty() {
+        args.push(name.clone());
+    }
+    let uid = p.user_id().map_or(u32::MAX, |u| **u);
+    ListedProc {
+        pid: p.pid().as_u32(),
+        ppid: p.parent().map_or(0, Pid::as_u32),
+        uid,
+        user: p
+            .user_id()
+            .and_then(|u| users?.get_user_by_id(u).map(|x| x.name().to_string()))
+            .unwrap_or_else(|| uid.to_string()),
+        state: state_letter(p.status()).to_string(),
+        age_s: p.start_time(),
+        wait: String::new(),
+        program: file_name(&args[0]),
+        command: mask::mask_command(&args),
+        comm: name,
+    }
+}
+
+/// The letter the BSD process lister prints for a state.
+fn state_letter(s: ProcessStatus) -> char {
+    match s {
+        ProcessStatus::Run => 'R',
+        ProcessStatus::Sleep => 'S',
+        ProcessStatus::Idle => 'I',
+        ProcessStatus::Stop => 'T',
+        ProcessStatus::Zombie => 'Z',
+        _ => '?',
+    }
 }

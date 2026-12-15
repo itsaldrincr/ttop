@@ -15,13 +15,45 @@ pub const MASK: &str = "<masked>";
 
 const CRED_WORDS: &str = r"(token|secret|password|passwd|api[_-]?key|apikey|auth|credential|private[_-]?key|session[_-]?key)";
 
-const TOKEN_PREFIX: &str = concat!(
+/// The prefixed-token pattern of `procs`, which reads it from the author's
+/// secret-read hook, character for character.
+pub const TOKEN_PREFIX: &str = concat!(
     r"\b((ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|xox[bpsa]-|",
     r"AIza|npm_|dop_v1_|hvs\.|tskey-)[A-Za-z0-9_.-]{16,}|sk-ant-[A-Za-z0-9_-]{80,}",
     r"|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}",
     r"|ya29\.[A-Za-z0-9_-]{20,}|1//0[A-Za-z0-9_-]{20,})",
     r"|(?<![0-9])[0-9]{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])",
 );
+
+/// The literal start of each token `TOKEN_PREFIX` masks, `xox[bpsa]-` spelled
+/// out, in pattern order. A Telegram bot token has no prefix, so it is not
+/// here. `ttop ps --print-token-prefixes` prints them, one per line.
+pub const TOKEN_PREFIXES: [&str; 21] = [
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "glpat-",
+    "xoxb-",
+    "xoxp-",
+    "xoxs-",
+    "xoxa-",
+    "AIza",
+    "npm_",
+    "dop_v1_",
+    "hvs.",
+    "tskey-",
+    "sk-ant-",
+    "AKIA",
+    "ASIA",
+    "ya29.",
+    "1//0",
+];
+
+/// Python's `$` without MULTILINE: the end, or just before a final newline.
+const PY_END: &str = r"(?=\n?\z)";
 
 const LONG_RANDOM: &str = r"(?<![\w/.-])(?=[A-Za-z0-9+/_=-]*[A-Z])(?=[A-Za-z0-9+/_=-]*[a-z])(?=[A-Za-z0-9+/_=-]*[0-9])[A-Za-z0-9+/_=-]{32,}(?![\w/.-])";
 
@@ -70,13 +102,13 @@ struct Rules {
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| Rules {
     flag_value: Rule::new(
-        &format!(r"(?i)^--?[\w-]*{CRED_WORDS}[\w-]*$"),
+        &format!(r"(?i)^--?[\w-]*{CRED_WORDS}[\w-]*{PY_END}"),
         Keep::Nothing,
     )
     .re,
     rewrites: [
         Rule::new(
-            &format!(r"(?i)^(--?[\w-]*{CRED_WORDS}[\w-]*=).+$"),
+            &format!(r"(?i)^(--?[\w-]*{CRED_WORDS}[\w-]*=).+{PY_END}"),
             Keep::Group,
         ),
         Rule::new(
@@ -155,6 +187,44 @@ mod tests {
             masked(&["env", "API_TOKEN=abc123", "x"]),
             "env API_TOKEN=<masked> x"
         );
+    }
+
+    #[test]
+    fn a_flag_ending_in_a_newline_still_hides_its_value() {
+        assert_eq!(
+            masked(&["x", "--token\n", "hunter2"]),
+            "x --token\n <masked>"
+        );
+        assert_eq!(masked(&["x", "--token=ab\n"]), "x --token=<masked>\n");
+    }
+
+    #[test]
+    fn every_listed_prefix_is_in_the_pattern_and_masks() {
+        // Upper case and digits only, so the long-random rule cannot mask it instead.
+        let body = "A1".repeat(45);
+        for prefix in TOKEN_PREFIXES {
+            let literal = prefix.replace('.', r"\.");
+            let in_class = prefix.starts_with("xox") && TOKEN_PREFIX.contains("xox[bpsa]-");
+            assert!(
+                TOKEN_PREFIX.contains(&literal) || in_class,
+                "{prefix} is not in TOKEN_PREFIX"
+            );
+            let token = format!("{prefix}{body}");
+            let out = masked(&["x", &token]);
+            assert!(out.starts_with("x <masked>"), "{prefix}: {out}");
+        }
+    }
+
+    #[test]
+    fn the_pattern_has_no_prefix_the_list_lacks() {
+        let alternatives = TOKEN_PREFIX
+            .split(['|', '(', ')'])
+            .filter(|a| a.starts_with(|c: char| c.is_ascii_alphanumeric()))
+            .count();
+        // 13 in the first group (xox[bpsa]- is one of them), then sk-ant-,
+        // AKIA, ASIA, ya29. and 1//0; the list spells xox out as four.
+        assert_eq!(alternatives, 18);
+        assert_eq!(TOKEN_PREFIXES.len(), alternatives + 3);
     }
 
     #[test]

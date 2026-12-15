@@ -8,7 +8,7 @@ ttop is one binary in two roles. `ttop` is the terminal UI on the machine you si
 |---|---|---|
 | `ttop-core` | Snapshot types, the wire protocol, credential masking, the Linux and macOS collectors, sorting and filtering | ssh, terminal output |
 | `ttop-transport` | The probe loop, ssh links, retries, sampling tiers, signal delivery | Rendering, sysfs parsing |
-| `ttop-cli` | The config file, the TUI (`overview`, `detail`, fleet strip), `doctor` and `measure` | Transport or collector logic |
+| `ttop-cli` | The config file, the TUI (`overview`, `detail`, fleet strip), `doctor`, `measure` and `ps` | Transport or collector logic |
 
 ## Rules the code keeps
 

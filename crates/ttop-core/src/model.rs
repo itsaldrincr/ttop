@@ -135,6 +135,25 @@ pub struct Proc {
     pub gpu_mem: Option<u64>,
 }
 
+/// One process as `ttop ps` lists it: no CPU window, every process.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListedProc {
+    pub pid: u32,
+    pub ppid: u32,
+    pub uid: u32,
+    pub user: String,
+    pub state: String,
+    pub age_s: u64,
+    /// The kernel function a sleeping process waits in (Linux `wchan`), or empty.
+    pub wait: String,
+    pub comm: String,
+    /// The file name of the first argument, unmasked and never printed: it
+    /// finds a session's `claude` when `comm` is an interpreter's name.
+    pub program: String,
+    /// The command line with credentials masked (see `mask`).
+    pub command: String,
+}
+
 /// What sampling cost the probe itself, measured in the probe.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct ProbeCost {

@@ -2,6 +2,7 @@
 
 mod drm;
 mod gpu;
+mod listing;
 mod nvidia;
 pub(crate) mod parse;
 mod procs;
@@ -13,6 +14,7 @@ use std::time::Instant;
 use super::{Collector, SampleRequest};
 use crate::model::{Cpu, Memory, Mount, Rate, Snapshot, Tier};
 use crate::sys;
+pub use listing::list_processes;
 use parse::CpuTicks;
 
 pub struct LinuxCollector {

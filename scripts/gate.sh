@@ -7,5 +7,6 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
     nix shell nixpkgs#shellcheck -c shellcheck scripts/*.sh deploy/*.sh
 fi
+cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
