@@ -8,6 +8,9 @@ use ttop_core::model::ListedProc;
 
 const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
 
+/// The programs an agent session runs as.
+const AGENTS: [&str; 3] = ["claude", "codex", "agy"];
+
 /// How far up a session search climbs before it gives up.
 const MAX_DEPTH: usize = 64;
 
@@ -31,10 +34,19 @@ impl<'a> Tree<'a> {
 
     /// The pid of the nearest ancestor that is `claude`, by name or by program.
     pub fn session_of(&self, pid: u32) -> Option<u32> {
+        self.nearest(pid, &["claude"])
+    }
+
+    /// The pid of the nearest ancestor that is an agent session of any kind.
+    pub fn agent_of(&self, pid: u32) -> Option<u32> {
+        self.nearest(pid, &AGENTS)
+    }
+
+    fn nearest(&self, pid: u32, programs: &[&str]) -> Option<u32> {
         let mut p = self.by_pid.get(&pid)?;
         for _ in 0..MAX_DEPTH {
             p = self.by_pid.get(&p.ppid)?;
-            if p.comm == "claude" || p.program == "claude" {
+            if programs.contains(&p.comm.as_str()) || programs.contains(&p.program.as_str()) {
                 return Some(p.pid);
             }
         }

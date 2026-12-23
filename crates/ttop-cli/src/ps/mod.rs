@@ -30,8 +30,8 @@ usage: ttop ps [PATTERN]            every process, or those whose command or mas
        ttop ps --kill PATTERN [--signal NAME] [--any-session]
                                     signal your own matching processes (default
                                     TERM), no prompt: never this command's own
-                                    tree, and inside a `claude` session only that
-                                    session's processes unless --any-session
+                                    tree, and only those of the agent session it
+                                    runs in, or of none, unless --any-session
 
 Columns: PID, PPID, USER, AGE, S (state), WAIT (the kernel function a sleeping
 process waits in, Linux only), SESSION (the pid of the nearest `claude`

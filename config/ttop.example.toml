@@ -13,6 +13,10 @@
 # name = "nas"
 # ssh = "admin@nas.lan"   # default: the name, so ~/.ssh/config Host entries work
 # wakeable = true         # it sleeps; silence shows as asleep, not down
+#
+# [[machine]]
+# name = "vm"
+# guest_of = "nas"        # a virtual machine; its CPU temperature is this machine's
 
 [sampling]
 summary_interval_ms = 2500

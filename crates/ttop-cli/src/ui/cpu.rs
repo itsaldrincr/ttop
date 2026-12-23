@@ -1,4 +1,4 @@
-//! The `detail` CPU panel: a total-CPU graph, per-core meters, and memory and swap meters.
+//! The `detail` CPU panel: a total-CPU graph, per-core meters, temperature, and memory and swap meters.
 
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
@@ -58,13 +58,13 @@ pub(super) struct Usage {
     pub width: usize,
 }
 
-/// Rows the CPU panel would like: a graph, the core grid, memory and swap.
+/// Rows the CPU panel would like: a graph, the core grid, temperature, memory and swap.
 pub(super) fn cpu_rows_wanted(s: &Snapshot, width: usize) -> usize {
     let cores = match s.cpu.cores.len() {
         0 => 0,
         n => core_grid(n, Size { width, height: n }).rows,
     };
-    3 + cores + memory_rows(s)
+    4 + cores + memory_rows(s)
 }
 
 fn memory_rows(s: &Snapshot) -> usize {
@@ -118,10 +118,11 @@ impl View<'_> {
 
     fn cpu_lines(&self, h: &HostView, inner: Size) -> Vec<Line<'static>> {
         let Some(s) = &h.snap else { return Vec::new() };
-        let mem = self.memory_lines(s, inner.width);
+        let mut below = vec![self.temp_line(&self.app.cpu_temp(self.focus), inner.width)];
+        below.extend(self.memory_lines(s, inner.width));
         let room = Size {
             width: inner.width,
-            height: inner.height.saturating_sub(mem.len() + 1),
+            height: inner.height.saturating_sub(below.len() + 1),
         };
         let cores = match s.cpu.cores.len() {
             0 => Vec::new(),
@@ -129,13 +130,16 @@ impl View<'_> {
         };
         let graph = Size {
             width: inner.width,
-            height: inner.height.saturating_sub(cores.len() + mem.len()).max(1),
+            height: inner
+                .height
+                .saturating_sub(cores.len() + below.len())
+                .max(1),
         };
         let mut lines = self
             .theme
             .graph(&h.history.cpu.last(graph.width * 2), graph);
         lines.extend(cores);
-        lines.extend(mem);
+        lines.extend(below);
         lines
     }
 

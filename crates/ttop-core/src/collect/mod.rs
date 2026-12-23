@@ -9,6 +9,9 @@ use crate::sys;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod smc;
+pub mod window;
 
 /// What one sample should hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

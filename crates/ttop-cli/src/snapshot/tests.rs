@@ -1,10 +1,10 @@
 use std::time::Instant;
 
-use ttop_core::model::{Snapshot, Tier};
+use ttop_core::model::{CpuTemp, Snapshot, TempReading, Tier};
 use ttop_transport::fleet::LinkState;
 use ttop_transport::seed::SeedHost;
 
-use super::{chosen, complete, line_for, parse, Line, Options, Outcome};
+use super::{chosen, complete, fill_guests, line_for, parse, Line, Options, Outcome};
 use crate::config::Config;
 
 fn seed(name: &str) -> SeedHost {
@@ -56,6 +56,39 @@ fn a_live_machine_carries_its_snapshot_and_no_error() {
     assert!(v.get("error").is_none());
     let keys: Vec<&String> = v.as_object().expect("an object").keys().collect();
     assert_eq!(keys.len(), 3);
+}
+
+#[test]
+fn a_guest_without_a_sensor_carries_its_hosts_temperature() {
+    let live = |name: &str, temp: CpuTemp| {
+        let mut snap = Snapshot::default();
+        snap.cpu.temp = temp;
+        let out = Outcome {
+            link: &LinkState::Live,
+            snapshot: Some(Box::new(snap)),
+            close: None,
+        };
+        line_for(&seed(name), out)
+    };
+    let hot = CpuTemp::Read(TempReading {
+        temp_c: 57.0,
+        ..TempReading::default()
+    });
+    let mut lines = [
+        live("vm", CpuTemp::NoSensor),
+        live("nas", hot),
+        live("lost", CpuTemp::NoSensor),
+    ];
+    let on = |h: &str| Some(h.to_string());
+    fill_guests(&mut lines, &[on("nas"), None, on("elsewhere")]);
+    let temp = |i: usize| json(&lines[i])["snapshot"]["cpu"]["temp"].clone();
+    assert_eq!(temp(0)["state"], "read");
+    assert_eq!(
+        (&temp(0)["temp_c"], &temp(0)["from"]),
+        (&57.0.into(), &"nas".into())
+    );
+    assert!(temp(1)["from"].is_null());
+    assert_eq!(temp(2), serde_json::json!({"state": "no-sensor"}));
 }
 
 #[test]

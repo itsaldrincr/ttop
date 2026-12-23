@@ -6,11 +6,12 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
-use ttop_core::model::Proc;
+use ttop_core::model::{CpuTemp, Proc};
 use ttop_transport::fleet::LinkState;
 
 use super::graph::Size;
 use super::procs::NameRoom;
+use super::temp::{heat_header, temp_header, HEAT_W, TEMP_W};
 use super::theme::Role;
 use super::{
     header_and_rows, name_width, status_word, GpuSummary, ListArea, Listing, Regions, Summary,
@@ -22,6 +23,8 @@ use crate::fmt;
 const NET_W: usize = 13;
 const TOP_MIN: usize = 12;
 const TOP_MAX: usize = 24;
+/// On a crowded narrow screen the temperature may cut the top process down to this.
+const TOP_CUT: usize = 5;
 const GRAPH_MIN: usize = 8;
 /// The busiest-processes panel shows only when this many rows fit.
 const BUSY_MIN_ROWS: usize = 3;
@@ -33,12 +36,16 @@ struct Cols {
     status: usize,
     meter: usize,
     graph: usize,
+    temp: bool,
+    /// The peak, the limit and the slowed share beside the temperature.
+    heat: bool,
     net: bool,
     top: usize,
 }
 
 impl Cols {
-    /// Meters shrink first, then the net column goes; the graph takes what is left.
+    /// Meters shrink first, then the peak and limit go, the net column, and the temperature;
+    /// the graph takes what is left.
     fn fit(inner: usize, app: &App) -> Cols {
         let name = name_width(app, (6, 16));
         let status = app
@@ -54,9 +61,17 @@ impl Cols {
             _ => 4,
         };
         let mut rem = inner.saturating_sub(name + status + 2 * meter + 28);
+        let temp = rem >= 1 + TEMP_W + 2 + TOP_CUT;
+        if temp {
+            rem -= 1 + TEMP_W;
+        }
         let net = rem >= 2 + NET_W + 2 + TOP_MIN;
         if net {
             rem -= 2 + NET_W;
+        }
+        let heat = temp && rem >= HEAT_W + 2 + TOP_MIN;
+        if heat {
+            rem -= HEAT_W;
         }
         let top = rem.saturating_sub(2).min(TOP_MAX);
         let spare = rem.saturating_sub(top + 4);
@@ -66,6 +81,8 @@ impl Cols {
             status,
             meter,
             graph,
+            temp,
+            heat,
             net,
             top,
         }
@@ -75,6 +92,7 @@ impl Cols {
 struct HostRow<'h> {
     host: &'h HostView,
     sum: Summary,
+    temp: CpuTemp,
     cols: Cols,
 }
 
@@ -145,11 +163,16 @@ impl View<'_> {
             total: count,
         };
         let offset = window.offset_from(self.app.scroll.hosts);
-        let visible = self.app.hosts.iter().skip(offset).take(window.rows);
+        let visible = self.app.hosts.iter().enumerate().skip(offset);
         let lines = visible
-            .map(|host| {
-                let sum = Summary::of(host);
-                self.host_line(&HostRow { host, sum, cols })
+            .take(window.rows)
+            .map(|(i, host)| {
+                self.host_line(&HostRow {
+                    host,
+                    sum: Summary::of(host),
+                    temp: self.app.cpu_temp(i),
+                    cols,
+                })
             })
             .collect();
         let listing = Listing {
@@ -175,6 +198,12 @@ impl View<'_> {
         );
         if c.graph > 0 {
             text += &format!(" {} ", fmt::left("cpu history", c.graph));
+        }
+        if c.temp {
+            text += &format!(" {}", temp_header());
+        }
+        if c.heat {
+            text += &heat_header();
         }
         text += &format!(
             " {}  {}  {}",
@@ -208,6 +237,7 @@ impl View<'_> {
             );
             spans.push(Span::raw(" "));
         }
+        spans.extend(self.temp_spans(row));
         spans.push(Span::raw(" "));
         spans.extend(self.pct_meter(row.sum.mem, c.meter));
         spans.extend(self.host_tail(row));
@@ -216,6 +246,24 @@ impl View<'_> {
             return line.patch_style(Style::new().add_modifier(Modifier::DIM));
         }
         line
+    }
+
+    /// The temperature columns; empty for a machine that is not live.
+    fn temp_spans(&self, row: &HostRow) -> Vec<Span<'static>> {
+        let c = row.cols;
+        let width = usize::from(c.temp) * (1 + TEMP_W) + usize::from(c.heat) * HEAT_W;
+        if row.host.state != LinkState::Live || row.host.snap.is_none() {
+            return vec![self.span(fmt::left(" —", width), Role::Label)];
+        }
+        let mut spans = Vec::new();
+        if c.temp {
+            spans.push(Span::raw(" "));
+            spans.extend(self.temp_cell(&row.temp));
+        }
+        if c.heat {
+            spans.extend(self.heat_cells(&row.temp));
+        }
+        spans
     }
 
     fn host_name(&self, row: &HostRow) -> Vec<Span<'static>> {
@@ -367,9 +415,10 @@ mod tests {
         let a = app(&["storage-nas03", "desk"]);
         let wide = Cols::fit(158, &a);
         assert_eq!((wide.meter, wide.net, wide.top), (10, true, TOP_MAX));
-        assert!(wide.graph >= 40, "{wide:?}");
+        assert!(wide.temp && wide.heat && wide.graph >= 20, "{wide:?}");
         let narrow = Cols::fit(78, &a);
         assert_eq!((narrow.graph, narrow.net, narrow.meter), (0, false, 4));
+        assert!(narrow.temp && !narrow.heat, "{narrow:?}");
         assert!(narrow.top >= TOP_MIN, "{narrow:?}");
     }
 }

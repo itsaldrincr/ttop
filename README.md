@@ -1,6 +1,6 @@
 # ttop
 
-One terminal screen for every machine you run: CPU, memory, GPU, disk, network and processes, read over the ssh access you already have. No daemon, no open port, and about 1% of one core per machine.
+One terminal screen for every machine you run: CPU and its temperature, memory, GPU, disk, network and processes, read over the ssh access you already have. No daemon, no open port, and about 1% of one core per machine.
 
 ![ttop --demo: the overview of nine machines, then one machine's detail](docs/media/demo.gif)
 
@@ -74,7 +74,7 @@ The mouse works too. A click selects a machine, and a second click opens it. The
 
 `ttop snapshot [--machines a,b] [--full]` is for programs and agents: it reads every machine once, in parallel, and prints one JSON line each, `{"machine", "state", "snapshot"}` or `{"machine", "state", "error"}`, with `state` one of `live`, `asleep`, `maint`, `no-ttop` or `unreachable`. The snapshot is the probe's own, arguments masked, after a 1 s CPU window; `--full` lists every process instead of the top 5. It wakes nothing and retries nothing, gives each machine 8 s, and exits 1 when any machine was unreachable.
 
-`ttop ps` prints every process once, for scripts and agents: PID, PPID, user, age, state, the kernel wait channel (Linux), the pid of the nearest `claude` ancestor (SESSION), and the command line with credentials masked. A PATTERN is a regular expression over the masked command line and the process name, so a token never matches. `--box BOX` runs it on another machine over ssh. `--kill PATTERN [--signal NAME]` signals your own matching processes without asking, never its own process tree. Run inside a `claude` session, it reaches only that session's processes; `--any-session` (or `SHARED_KILL_OK=1`) lifts that. It exits 1 when nothing matched.
+`ttop ps` prints every process once, for scripts and agents: PID, PPID, user, age, state, the kernel wait channel (Linux), the pid of the nearest `claude` ancestor (SESSION), and the command line with credentials masked. A PATTERN is a regular expression over the masked command line and the process name, so a token never matches. `--box BOX` runs it on another machine over ssh. `--kill PATTERN [--signal NAME]` signals your own matching processes without asking, never its own process tree. Run inside an agent session (`claude`, `codex` or `agy`), it reaches only that session's processes; run outside one, as in a terminal or over `--box`, it reaches only processes of no session; `--any-session` (or `SHARED_KILL_OK=1`) lifts that. It exits 1 when nothing matched.
 
 ## Configure
 

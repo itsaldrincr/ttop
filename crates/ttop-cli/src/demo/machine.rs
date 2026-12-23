@@ -1,7 +1,10 @@
 //! One made-up machine over time: processes come and go, numbers wander, and a
 //! snapshot reads it the way a probe reads a real machine.
 
-use ttop_core::model::{Cpu, Gpu, GpuPower, Memory, Mount, ProbeCost, Proc, Rate, Snapshot, Tier};
+use ttop_core::collect::window::{TempPoint, TempWindow};
+use ttop_core::model::{
+    Cpu, CpuTemp, Gpu, GpuPower, Memory, Mount, ProbeCost, Proc, Rate, Snapshot, TempReading, Tier,
+};
 
 use super::fleet::{GpuSpec, Kind, MountSpec, Profile, PEOPLE};
 use super::walk::{Rng, Walk};
@@ -14,6 +17,7 @@ const GIB: u64 = 1 << 30;
 const EPOCH_MS: u64 = 1_767_225_600_000;
 /// Clock ticks per second in a Linux process start time.
 const TICKS: f64 = 100.0;
+const CPU_LIMIT_C: f32 = 100.0;
 
 struct Process {
     kind: &'static Kind,
@@ -47,6 +51,9 @@ pub struct Machine {
     disk_mbs: (Walk, Walk),
     gpus: Vec<Device>,
     load: [f32; 3],
+    cpu_temp_c: f32,
+    slowed_ms: f64,
+    temps: TempWindow,
 }
 
 /// A rate in MB/s that idles near `rest` and bursts up to eight times it.
@@ -130,6 +137,9 @@ impl Machine {
             ),
             gpus: profile.gpus.iter().map(Device::new).collect(),
             load: [0.0; 3],
+            cpu_temp_c: profile.cpu_temp_c.map_or(0.0, |(cool, _)| cool),
+            slowed_ms: 0.0,
+            temps: TempWindow::default(),
         };
         m.start_daemons();
         m.fill_jobs();
@@ -224,6 +234,52 @@ impl Machine {
         }
         self.step_gpus(dt);
         self.step_load(dt);
+        self.step_heat(dt);
+    }
+
+    /// The CPU warms toward what its use calls for, and slows itself at its limit.
+    fn step_heat(&mut self, dt: f32) {
+        let Some((cool, hot)) = self.profile.cpu_temp_c else {
+            return;
+        };
+        let goal = cool + (hot - cool) * self.usage_pct() / 100.0;
+        self.cpu_temp_c += (goal - self.cpu_temp_c) * (1.0 - (-dt / 8.0).exp());
+        self.cpu_temp_c = self.cpu_temp_c.min(CPU_LIMIT_C);
+        if self.cpu_temp_c > CPU_LIMIT_C - 2.0 {
+            self.slowed_ms += f64::from(dt) * 60.0;
+        }
+        self.temps.push(TempPoint {
+            at_s: self.clock_s,
+            temp_c: self.cpu_temp_c,
+            throttled_ms: Some(self.slowed_ms as u64),
+        });
+    }
+
+    fn usage_pct(&self) -> f32 {
+        (self.running() * 100.0 / f32::from(self.profile.cores) + 1.5).min(100.0)
+    }
+
+    fn cpu_temp(&self) -> CpuTemp {
+        if self.profile.cpu_temp_c.is_none() {
+            return CpuTemp::NoSensor;
+        }
+        let recent = self.temps.recent();
+        let intel = self.profile.os == "linux";
+        CpuTemp::Read(TempReading {
+            temp_c: self.cpu_temp_c,
+            peak_c: recent.peak_c,
+            window_s: recent.window_s,
+            limit_c: intel.then_some(CPU_LIMIT_C),
+            throttled_pct: recent.throttled_pct.filter(|_| intel),
+            throttled_ms: intel.then_some(self.slowed_ms as u64),
+            sensor: if intel {
+                "coretemp Package id"
+            } else {
+                "hottest sensor Tp1S"
+            }
+            .into(),
+            from: None,
+        })
     }
 
     /// GPUs idle down when no job uses them.
@@ -268,7 +324,7 @@ impl Machine {
 
     fn cpu(&mut self, tier: Tier) -> Cpu {
         let p = self.profile;
-        let usage = (self.running() * 100.0 / f32::from(p.cores) + 1.5).min(100.0);
+        let usage = self.usage_pct();
         let cores = match tier {
             Tier::Summary => Vec::new(),
             Tier::Full => (0..p.cores)
@@ -281,6 +337,7 @@ impl Machine {
             count: p.cores,
             load: self.load,
             pressure_pct: (p.os == "linux").then_some((usage - 60.0).max(0.0) * 0.6),
+            temp: self.cpu_temp(),
         }
     }
 

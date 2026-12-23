@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use fancy_regex::Regex;
 use ttop_core::model::ListedProc;
 
-use super::kill::{session_allows, signal_number, targets, Scope};
+use super::kill::{signal_number, targets, Scope};
 use super::listing::{kept, matches, Keep, Tree};
 use super::render::{age_text, header, json, json_str, line, Row};
 use super::{parse, remote_line, sh_quote, Options, RemoteFailure};
@@ -117,9 +117,14 @@ fn kill_targets_only_my_uid_my_session_and_never_my_tree() {
     assert_eq!(pids(&targets(&procs, &scope)), vec![31, 50, 70]);
 }
 
-#[test]
-fn kill_outside_a_session_reaches_every_own_process() {
-    let procs: Vec<ListedProc> = table().into_iter().filter(|p| p.pid != 10).collect();
+/// `table()` with the caller's `claude` replaced by `program`.
+fn table_under(program: &str) -> Vec<ListedProc> {
+    let mut procs = table();
+    procs[1] = proc([10, 1], ["node", program]);
+    procs
+}
+
+fn killed_by_marker(procs: &[ListedProc]) -> Vec<u32> {
     let pattern = rx("marker");
     let scope = Scope {
         me: 30,
@@ -127,16 +132,26 @@ fn kill_outside_a_session_reaches_every_own_process() {
         rx: &pattern,
         any_session: false,
     };
-    assert_eq!(pids(&targets(&procs, &scope)), vec![31, 50, 70]);
+    pids(&targets(procs, &scope))
 }
 
 #[test]
-fn the_session_rule_is_procs_rule() {
-    assert!(session_allows(Some(10), Some(10)));
-    assert!(!session_allows(Some(10), Some(69)));
-    assert!(!session_allows(Some(10), None));
-    assert!(session_allows(None, Some(69)));
-    assert!(session_allows(None, None));
+fn kill_in_a_codex_or_agy_session_reaches_only_that_session() {
+    assert_eq!(killed_by_marker(&table_under("codex resume")), vec![31, 50]);
+    assert_eq!(killed_by_marker(&table_under("agy")), vec![31, 50]);
+}
+
+#[test]
+fn kill_outside_a_session_reaches_no_sessions_process() {
+    assert_eq!(killed_by_marker(&table_under("-zsh")), vec![31, 50]);
+}
+
+#[test]
+fn a_session_does_not_reach_the_one_it_started() {
+    let mut procs = table();
+    procs.push(proc([80, 20], ["codex", "codex exec marker"]));
+    procs.push(proc([81, 80], ["python3", "python3 marker.py"]));
+    assert_eq!(killed_by_marker(&procs), vec![31, 50, 80]);
 }
 
 #[test]

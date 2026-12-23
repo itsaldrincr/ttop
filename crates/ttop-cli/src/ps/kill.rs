@@ -1,7 +1,7 @@
 //! `ttop ps --kill PATTERN`: signal the caller's own matching processes with
 //! no prompt, because an agent cannot answer one. Never another user's
-//! process, never this command's own tree, and never another `claude`
-//! session's work unless `--any-session` or `SHARED_KILL_OK=1`.
+//! process, never this command's own tree, and never an agent session's work
+//! from outside that session unless `--any-session` or `SHARED_KILL_OK=1`.
 
 use std::process::ExitCode;
 
@@ -13,7 +13,7 @@ use super::listing::{matches, Tree};
 use super::render::cut;
 
 /// Who may be signalled: the caller's uid, outside its own tree, and in its
-/// own `claude` session unless `any_session`.
+/// own agent session (none, for a caller outside one) unless `any_session`.
 pub struct Scope<'r> {
     pub me: u32,
     pub uid: u32,
@@ -33,21 +33,15 @@ pub fn targets<'a>(procs: &'a [ListedProc], scope: &Scope) -> Vec<&'a ListedProc
     let tree = Tree::new(procs);
     let mut own = tree.ancestors(scope.me);
     own.extend(tree.descendants(scope.me));
-    let session = tree.session_of(scope.me);
+    let session = tree.agent_of(scope.me);
     let mut out: Vec<&ListedProc> = procs
         .iter()
         .filter(|p| !own.contains(&p.pid) && p.uid == scope.uid)
         .filter(|p| matches(scope.rx, p))
-        .filter(|p| scope.any_session || session_allows(session, tree.session_of(p.pid)))
+        .filter(|p| scope.any_session || session == tree.agent_of(p.pid))
         .collect();
     out.sort_by_key(|p| p.pid);
     out
-}
-
-/// The session rule of `procs --kill`: a caller inside a `claude` session
-/// reaches only that session's processes; a caller outside any reaches all.
-pub fn session_allows(mine: Option<u32>, theirs: Option<u32>) -> bool {
-    mine.is_none() || mine == theirs
 }
 
 /// Signals and reports; exit 0 when one was signalled, 1 when none matched,
@@ -72,8 +66,9 @@ pub fn run(procs: &[ListedProc], order: &Order) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     println!(
-        "ttop ps: no process of this session matches {:?} (this command's own tree is never \
-         matched; --any-session reaches other sessions)",
+        "ttop ps: nothing of yours matches {:?}: a call inside an agent session reaches that \
+         session's processes, and one outside (a terminal, --box) reaches those of no session. \
+         This command's own tree is never matched; --any-session reaches every session",
         order.pattern
     );
     ExitCode::from(1)

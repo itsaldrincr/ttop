@@ -29,6 +29,8 @@ pub struct Machine {
     /// The machine sleeps and wakes, so silence shows as asleep, not down.
     #[serde(default)]
     pub wakeable: bool,
+    /// For a virtual machine, the `name` of the machine it runs on.
+    pub guest_of: Option<String>,
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
@@ -120,6 +122,7 @@ impl Config {
                 name: m.name.clone(),
                 ssh: Some(m.ssh.clone().unwrap_or_else(|| m.name.clone())),
                 wakeable: m.wakeable,
+                guest_of: m.guest_of.clone(),
                 ..SeedHost::default()
             })
             .collect()
@@ -166,12 +169,13 @@ mod tests {
     #[test]
     fn machines_default_their_ssh_destination_to_the_name() {
         let c: Config = toml::from_str(
-            "[[machine]]\nname = \"web\"\n\n[[machine]]\nname = \"nas\"\nssh = \"admin@nas.lan\"\nwakeable = true\n",
+            "[[machine]]\nname = \"web\"\n\n[[machine]]\nname = \"nas\"\nssh = \"admin@nas.lan\"\nwakeable = true\n\n[[machine]]\nname = \"vm\"\nguest_of = \"nas\"\n",
         )
         .expect("parses");
         let hosts = c.seed_hosts();
         assert_eq!(hosts[0].ssh.as_deref(), Some("web"));
         assert_eq!(hosts[1].ssh.as_deref(), Some("admin@nas.lan"));
         assert!(hosts[1].wakeable && !hosts[0].wakeable);
+        assert_eq!(hosts[2].guest_of.as_deref(), Some("nas"));
     }
 }

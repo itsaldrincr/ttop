@@ -138,6 +138,18 @@ mod tests {
     }
 
     #[test]
+    fn a_probe_from_before_temperatures_still_decodes() {
+        let line = encode(&ProbeMsg::Snapshot(Box::default()));
+        let mut v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        let cpu = v.pointer_mut("/cpu").and_then(|c| c.as_object_mut());
+        assert!(cpu.unwrap().remove("temp").is_some());
+        assert_eq!(
+            decode_probe(&v.to_string()).unwrap(),
+            ProbeMsg::Snapshot(Box::default())
+        );
+    }
+
+    #[test]
     fn snapshot_round_trips() {
         let snap = Snapshot {
             host: "host-a".into(),

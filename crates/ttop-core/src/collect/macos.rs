@@ -1,6 +1,6 @@
 //! macOS collector: `sysinfo` for CPU, memory, disks, network and processes;
-//! `macmon` (vladkens/macmon, MIT) for the Apple Silicon GPU, through IOReport
-//! without sudo.
+//! `macmon` (vladkens/macmon, MIT) for the Apple Silicon GPU and the CPU's
+//! temperature, through IOReport and the SMC without sudo.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::process::Command;
@@ -11,10 +11,13 @@ use sysinfo::{
     ProcessesToUpdate, System, UpdateKind, Users,
 };
 
+use super::smc::CpuDie;
+use super::window::{TempPoint, TempWindow};
 use super::{file_name, rank_processes, Collector, SampleRequest};
 use crate::mask;
 use crate::model::{
-    Cpu, Gpu, GpuPower, GpuVendor, ListedProc, Memory, Mount, Proc, Rate, Snapshot, Tier,
+    Cpu, CpuTemp, Gpu, GpuPower, GpuVendor, ListedProc, Memory, Mount, Proc, Rate, Snapshot,
+    TempReading, Tier,
 };
 use crate::sys;
 
@@ -23,7 +26,10 @@ pub struct MacCollector {
     disks: Option<Disks>,
     nets: Option<Networks>,
     users: Option<Users>,
-    gpu: Option<macmon::Sampler>,
+    soc: Option<macmon::Sampler>,
+    die: Option<CpuDie>,
+    temps: TempWindow,
+    since: Instant,
     commands: HashMap<(u32, u64), String>,
     prev_io: Option<Instant>,
     last_net: Instant,
@@ -36,7 +42,10 @@ impl MacCollector {
             disks: Disks::new_with_refreshed_list().ok(),
             nets: Networks::new_with_refreshed_list().ok(),
             users: Users::new_with_refreshed_list().ok(),
-            gpu: macmon::Sampler::new().ok(),
+            soc: macmon::Sampler::new().ok(),
+            die: CpuDie::discover(),
+            temps: TempWindow::default(),
+            since: Instant::now(),
             commands: HashMap::new(),
             prev_io: None,
             last_net: Instant::now(),
@@ -60,6 +69,7 @@ impl MacCollector {
             count: sys.cpus().len() as u16,
             load,
             pressure_pct: None,
+            temp: CpuTemp::NoSensor,
         }
     }
 
@@ -116,11 +126,31 @@ impl MacCollector {
         }
     }
 
-    fn gpus(&mut self) -> Vec<Gpu> {
-        let Some(m) = self.gpu.as_mut().and_then(|s| s.get_metrics_now().ok()) else {
-            return Vec::new();
+    /// The hottest of the CPU's sensors; Apple publishes no limit and counts no slowing.
+    fn cpu_temp(&mut self) -> CpuTemp {
+        let Some((key, temp_c)) = self.die.as_mut().and_then(CpuDie::hottest) else {
+            return CpuTemp::NoSensor;
         };
-        vec![Gpu {
+        let sensor = format!("hottest sensor {key}");
+        self.temps.push(TempPoint {
+            at_s: self.since.elapsed().as_secs_f64(),
+            temp_c,
+            throttled_ms: None,
+        });
+        let recent = self.temps.recent();
+        CpuTemp::Read(TempReading {
+            temp_c,
+            peak_c: recent.peak_c,
+            window_s: recent.window_s,
+            sensor,
+            ..TempReading::default()
+        })
+    }
+}
+
+fn gpus(metrics: Option<&macmon::Metrics>) -> Vec<Gpu> {
+    metrics
+        .map(|m| Gpu {
             name: format!("Apple GPU {} MHz", m.gpu_freq_mhz),
             vendor: GpuVendor::Apple,
             power_state: GpuPower::Active,
@@ -129,19 +159,22 @@ impl MacCollector {
             vram_total: None,
             temp_c: m.temp.gpu_temp_avg.filter(|t| *t > 0.0),
             power_w: Some(m.gpu_power),
-        }]
-    }
+        })
+        .into_iter()
+        .collect()
 }
 
 impl Collector for MacCollector {
     fn sample(&mut self, req: SampleRequest) -> Snapshot {
-        let cpu = self.cpu(req.tier);
+        let mut cpu = self.cpu(req.tier);
+        let soc = self.soc.as_mut().and_then(|s| s.get_metrics_now().ok());
+        cpu.temp = self.cpu_temp();
         let (procs, proc_count, disk_io) = self.processes(req);
         Snapshot {
             uptime_s: System::uptime().unwrap_or(0),
             cpu,
             mem: self.memory(),
-            gpus: self.gpus(),
+            gpus: gpus(soc.as_ref()),
             mounts: self.mounts(),
             disk_io,
             net: self.net(),

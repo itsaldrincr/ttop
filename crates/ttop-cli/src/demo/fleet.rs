@@ -62,6 +62,8 @@ pub struct Profile {
     pub arch: &'static str,
     pub plan: Plan,
     pub cores: u16,
+    /// Idle and flat-out degrees Celsius; None for a CPU without a sensor.
+    pub cpu_temp_c: Option<(f32, f32)>,
     pub mem_gib: u64,
     pub swap_gib: u64,
     /// Resting memory use, percent.
@@ -276,6 +278,7 @@ const IDLE: Profile = Profile {
     arch: "x86_64",
     plan: Plan::Live,
     cores: 4,
+    cpu_temp_c: Some((38.0, 82.0)),
     mem_gib: 8,
     swap_gib: 2,
     mem_pct: 30.0,
@@ -461,6 +464,7 @@ const ATELIER: Profile = Profile {
 
 const MILL: Profile = Profile {
     name: "mill",
+    cpu_temp_c: Some((46.0, 104.0)),
     cores: 64,
     mem_gib: 128,
     swap_gib: 0,
@@ -753,6 +757,7 @@ const CELLAR: Profile = Profile {
 
 const SPROUT: Profile = Profile {
     name: "sprout",
+    cpu_temp_c: None,
     arch: "aarch64",
     cores: 4,
     mem_gib: 8,

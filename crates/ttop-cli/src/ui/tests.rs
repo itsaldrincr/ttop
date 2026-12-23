@@ -6,7 +6,9 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::{Position, Rect};
 use ratatui::Terminal;
 
-use ttop_core::model::{Cpu, Gpu, GpuPower, GpuVendor, Memory, Mount, Proc, Rate, Snapshot};
+use ttop_core::model::{
+    Cpu, CpuTemp, Gpu, GpuPower, GpuVendor, Memory, Mount, Proc, Rate, Snapshot, TempReading,
+};
 use ttop_core::protocol::{Hello, ProbeMsg};
 use ttop_transport::fleet::LinkState;
 use ttop_transport::seed::SeedHost;
@@ -69,6 +71,16 @@ fn snapshot() -> Snapshot {
             count: 12,
             load: [2.7, 2.5, 2.1],
             pressure_pct: Some(0.4),
+            temp: CpuTemp::Read(TempReading {
+                temp_c: 86.0,
+                peak_c: 99.0,
+                window_s: 300,
+                limit_c: Some(100.0),
+                throttled_pct: Some(1.3),
+                throttled_ms: Some(870_000),
+                sensor: "coretemp Package id".into(),
+                from: None,
+            }),
         },
         mem: Memory {
             total: 32 << 30,
@@ -219,6 +231,77 @@ fn detail_renders_at_every_promised_size() {
             "oldie",
         ],
     );
+}
+
+/// `fleet()` with one more live machine, whose snapshot carries `temp`.
+fn fleet_with(name: &str, guest_of: Option<&str>, temp: CpuTemp) -> App {
+    let mut app = fleet();
+    let mut extra = host(name, LinkState::Live);
+    extra.seed.guest_of = guest_of.map(String::from);
+    app.hosts.push(extra);
+    let mut snap = snapshot();
+    snap.cpu.temp = temp;
+    app.on_message(app.hosts.len() - 1, ProbeMsg::Snapshot(Box::new(snap)));
+    app
+}
+
+/// The `overview` row of the machine called `name`.
+fn row_of(text: &str, name: &str) -> String {
+    let row = text.lines().find(|l| l.contains(name));
+    row.unwrap_or_else(|| panic!("no {name} in\n{text}")).into()
+}
+
+#[test]
+fn the_cpu_temperature_shows_at_every_promised_size() {
+    let mut app = fleet();
+    for size in SIZES {
+        assert_has(&row_of(&screen(&app, size), "workstn1"), &["86°C"]);
+    }
+    let wide = screen(&app, (160, 44));
+    assert_has(&wide, &["peak limit slowed"]);
+    assert_has(&row_of(&wide, "workstn1"), &["99°C", "100°C", "1.3%"]);
+    app.on_key(Key::Enter);
+    for size in SIZES {
+        assert_has(&screen(&app, size), &["temp 86°C"]);
+    }
+    assert_has(
+        &screen(&app, (160, 44)),
+        &["temp 86°C · peak 99°C in 5 min · limit 100°C · slowed 1.3%"],
+    );
+    assert_has(
+        &screen(&app, (220, 60)),
+        &["slowed 1.3% · coretemp Package id"],
+    );
+}
+
+#[test]
+fn a_missing_temperature_says_why() {
+    for (temp, word) in [
+        (CpuTemp::NoSensor, "no sensor"),
+        (CpuTemp::NotReported, "old probe"),
+        (CpuTemp::Starting, "reading…"),
+    ] {
+        let mut app = fleet_with("plain", None, temp);
+        for size in SIZES {
+            assert_has(&row_of(&screen(&app, size), "plain"), &[word]);
+        }
+        app.selected = app.hosts.len() - 1;
+        app.on_key(Key::Enter);
+        assert_has(&screen(&app, (120, 40)), &[&format!("temp {word}")]);
+    }
+}
+
+#[test]
+fn a_virtual_machine_shows_its_hosts_temperature_marked_as_the_hosts() {
+    let mut app = fleet_with("guest", Some("workstn1"), CpuTemp::NoSensor);
+    for size in SIZES {
+        assert_has(&row_of(&screen(&app, size), "guest"), &["86°C host"]);
+    }
+    app.selected = app.hosts.len() - 1;
+    app.on_key(Key::Enter);
+    assert_has(&screen(&app, (160, 44)), &["workstn1's"]);
+    app.hosts[0].state = LinkState::Asleep;
+    assert_has(&screen(&app, (160, 44)), &["temp no sensor"]);
 }
 
 #[test]

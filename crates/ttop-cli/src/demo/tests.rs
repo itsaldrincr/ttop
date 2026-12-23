@@ -100,6 +100,9 @@ fn assert_sane(s: &Snapshot) {
         s.host,
         c.usage_pct
     );
+    if let Some(t) = c.temp.reading() {
+        assert!((20.0..=100.0).contains(&t.temp_c) && t.peak_c >= t.temp_c);
+    }
     assert!(c.cores.iter().all(|v| (0.0..=100.0).contains(v)));
     assert!(s.mem.used <= s.mem.total && s.mem.swap_used <= s.mem.swap_total);
     assert!(s.mounts.iter().all(|m| m.used <= m.total));

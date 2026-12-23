@@ -50,6 +50,59 @@ pub struct Cpu {
     pub load: [f32; 3],
     /// Linux PSI `some avg10` for CPU, when the kernel has it.
     pub pressure_pct: Option<f32>,
+    /// Absent from older probes.
+    #[serde(default)]
+    pub temp: CpuTemp,
+}
+
+/// The CPU's temperature, or why there is none.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum CpuTemp {
+    /// An older probe that does not read it.
+    #[default]
+    NotReported,
+    /// The sensor has not answered yet.
+    Starting,
+    NoSensor,
+    Read(TempReading),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct TempReading {
+    pub temp_c: f32,
+    /// The highest reading in the last `window_s` seconds, at most five minutes.
+    pub peak_c: f32,
+    pub window_s: u32,
+    /// Where the CPU slows itself down, when the sensor or its maker states it.
+    pub limit_c: Option<f32>,
+    /// Share of `window_s` the CPU was slowed by heat, where it counts that.
+    pub throttled_pct: Option<f32>,
+    /// The same count since boot, in milliseconds.
+    pub throttled_ms: Option<u64>,
+    pub sensor: String,
+    /// For a virtual machine, the machine it runs on, whose sensor this is.
+    pub from: Option<String>,
+}
+
+impl CpuTemp {
+    pub fn reading(&self) -> Option<&TempReading> {
+        match self {
+            CpuTemp::Read(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// A guest without a sensor takes its host's reading, marked as the host's.
+    pub fn or_hosts(&self, (host, temp): (&str, &CpuTemp)) -> CpuTemp {
+        match (self, temp) {
+            (CpuTemp::NoSensor, CpuTemp::Read(r)) => CpuTemp::Read(TempReading {
+                from: Some(host.into()),
+                ..r.clone()
+            }),
+            _ => self.clone(),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

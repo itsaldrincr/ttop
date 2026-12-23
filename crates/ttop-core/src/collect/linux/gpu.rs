@@ -286,7 +286,7 @@ impl Device {
 }
 
 /// `<dir>/<prefix><digits>` entries, sorted.
-fn class_entries(dir: &str, prefix: &str) -> Vec<PathBuf> {
+pub(super) fn class_entries(dir: &str, prefix: &str) -> Vec<PathBuf> {
     let Ok(rd) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -304,12 +304,12 @@ fn class_entries(dir: &str, prefix: &str) -> Vec<PathBuf> {
     out
 }
 
-fn read_trim(path: &Path) -> String {
+pub(super) fn read_trim(path: &Path) -> String {
     fs::read_to_string(path)
         .map(|s| s.trim().to_string())
         .unwrap_or_default()
 }
 
-fn read_num(path: &Path) -> Option<u64> {
+pub(super) fn read_num(path: &Path) -> Option<u64> {
     read_trim(path).parse().ok()
 }

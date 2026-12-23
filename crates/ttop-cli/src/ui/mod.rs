@@ -11,6 +11,7 @@ mod meter;
 mod overview;
 mod procs;
 mod strip;
+mod temp;
 #[cfg(test)]
 mod tests;
 mod theme;

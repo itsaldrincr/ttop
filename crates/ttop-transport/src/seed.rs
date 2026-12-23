@@ -10,6 +10,8 @@ pub struct SeedHost {
     pub ssh: Option<String>,
     pub os: String,
     pub gpu: Option<String>,
+    /// For a virtual machine, the machine it runs on.
+    pub guest_of: Option<String>,
     /// The machine sleeps and can be woken, so silence means asleep, not down.
     pub wakeable: bool,
     /// Why the machine is in maintenance, when it is.

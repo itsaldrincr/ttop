@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use ttop_core::model::{Proc, Snapshot};
+use ttop_core::model::{CpuTemp, Proc, Snapshot};
 use ttop_core::protocol::{Hello, ProbeMsg, Sig, SignalDone};
 use ttop_core::view::{self, SortKey, ViewQuery};
 use ttop_transport::fleet::LinkState;
@@ -214,6 +214,23 @@ impl App {
             ProbeMsg::SignalDone(done) => {
                 self.notice = Some((signal_notice(&h.seed.name, &done), Instant::now()))
             }
+        }
+    }
+
+    /// A machine's CPU temperature; a virtual machine shows its host's.
+    pub fn cpu_temp(&self, host: usize) -> CpuTemp {
+        let live = |h: &HostView| {
+            let snap = h.snap.as_ref().filter(|_| h.state == LinkState::Live);
+            snap.map(|s| s.cpu.temp.clone()).unwrap_or_default()
+        };
+        let Some(h) = self.hosts.get(host) else {
+            return CpuTemp::default();
+        };
+        let runs_on = h.seed.guest_of.as_ref();
+        let physical = runs_on.and_then(|n| self.hosts.iter().find(|p| p.seed.name == *n));
+        match physical {
+            Some(p) => live(h).or_hosts((&p.seed.name, &live(p))),
+            None => live(h),
         }
     }
 

@@ -8,7 +8,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use ttop_core::model::{Snapshot, Tier};
+use ttop_core::model::{CpuTemp, Snapshot, Tier};
 use ttop_core::protocol::ProbeMsg;
 use ttop_transport::fleet::{Fleet, FleetOptions, LinkState, Update};
 use ttop_transport::link::{Event, HostId};
@@ -152,7 +152,7 @@ fn read_fleet(hosts: Vec<SeedHost>, (cfg, full): (&Config, bool)) -> Vec<Line> {
         Tier::Summary
     };
     let mut snaps = gather(&mut fleet, (&events, tier));
-    let lines = fleet
+    let mut lines: Vec<Line> = fleet
         .hosts()
         .enumerate()
         .map(|(id, (seed, link))| {
@@ -167,9 +167,27 @@ fn read_fleet(hosts: Vec<SeedHost>, (cfg, full): (&Config, bool)) -> Vec<Line> {
             )
         })
         .collect();
+    let guests: Vec<Option<String>> = fleet.hosts().map(|(h, _)| h.guest_of.clone()).collect();
+    fill_guests(&mut lines, &guests);
     // Dropping the fleet closes every probe's stdin and ends its ssh.
     drop(fleet);
     lines
+}
+
+/// Gives each virtual machine without a sensor the reading of the machine it runs on.
+pub fn fill_guests(lines: &mut [Line], guests: &[Option<String>]) {
+    let temps: HashMap<String, CpuTemp> = lines
+        .iter()
+        .filter_map(|l| Some((l.machine.clone(), l.snapshot.as_ref()?.cpu.temp.clone())))
+        .collect();
+    for (line, host) in lines.iter_mut().zip(guests) {
+        let (Some(s), Some(host)) = (&mut line.snapshot, host) else {
+            continue;
+        };
+        if let Some(temp) = temps.get(host) {
+            s.cpu.temp = s.cpu.temp.or_hosts((host, temp));
+        }
+    }
 }
 
 /// Each machine's first complete snapshot at `tier`, until every machine has
@@ -192,7 +210,8 @@ fn gather(
         if let Some(Update::Msg(id, ProbeMsg::Snapshot(s))) = fleet.handle(ev) {
             let n = seen.entry(id).or_default();
             *n += 1;
-            if complete(*n, (s.tier, tier)) {
+            let ready = s.cpu.temp != CpuTemp::Starting;
+            if ready && complete(*n, (s.tier, tier)) {
                 snaps.entry(id).or_insert(s);
             }
         }

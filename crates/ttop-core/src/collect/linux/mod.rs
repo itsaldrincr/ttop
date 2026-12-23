@@ -6,6 +6,8 @@ mod listing;
 mod nvidia;
 pub(crate) mod parse;
 mod procs;
+mod temp;
+mod windows;
 
 use std::fs;
 use std::path::Path;
@@ -23,6 +25,7 @@ pub struct LinuxCollector {
     prev_net: Option<Counter>,
     procs: procs::ProcessTable,
     gpus: gpu::GpuSet,
+    sensor: temp::CpuSensor,
 }
 
 /// A cumulative pair of byte counters and when they were read.
@@ -63,6 +66,7 @@ impl LinuxCollector {
             prev_net: None,
             procs: procs::ProcessTable::new(),
             gpus: gpu::GpuSet::discover(),
+            sensor: temp::CpuSensor::discover(Path::new("/sys"), &read("/proc/cpuinfo")),
         }
     }
 
@@ -82,6 +86,7 @@ impl LinuxCollector {
             count: now.len().saturating_sub(1) as u16,
             load: parse::loadavg(&read("/proc/loadavg")),
             pressure_pct: parse::pressure_some_avg10(&read("/proc/pressure/cpu")),
+            temp: self.sensor.sample(),
         };
         self.prev_cpu = now;
         cpu
